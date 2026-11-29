@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>PCBART-01P · 鲸鱼女仆</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:#070b12;
+    font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#cfe3ff}
+  #gl{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+  #gl.drag{cursor:grabbing}
+  .badge{position:fixed;top:16px;left:50%;transform:translateX(-50%);
+    font-size:11px;letter-spacing:.22em;color:#7fa8cc;padding:6px 14px;
+    border:1px solid #1d3550;border-radius:999px;background:rgba(8,14,24,.55)}
+  .hud{position:fixed;left:0;right:0;bottom:0;padding:16px 20px calc(20px + env(safe-area-inset-bottom));
+    background:linear-gradient(to top,rgba(4,8,14,.92),rgba(4,8,14,0));text-align:center;pointer-events:none}
+  h1{font-size:17px;font-weight:600;letter-spacing:.14em}
+  .sub{margin-top:5px;font-size:12px;color:#6f8fb3;letter-spacing:.05em}
+  .hint{margin-top:9px;font-size:11px;color:#47637f}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div class="badge">PCBART · 01P</div>
+<div class="hud">
+  <h1>WHALE MAID</h1>
+  <div class="sub">75 × 95 × 1.6 mm · 2L FR-4 · ENIG</div>
+  <div class="hint">拖动旋转 · 滚轮缩放</div>
+</div>
+<script>
+(function(){
+const W=75,H=95,T=1.6;
+const cv=document.getElementById('gl');
+const gl=cv.getContext('webgl',{antialias:true,alpha:false});
+if(!gl){document.body.innerHTML='<p style="padding:40px;color:#8aa">浏览器不支持 WebGL</p>';return;}
+
+const VS=`
+attribute vec3 aPos; attribute vec2 aUV; attribute vec3 aNrm;
+uniform mat4 uMVP; uniform mat4 uModel;
+varying vec2 vUV; varying vec3 vNrm;
+void main(){ vUV=aUV; vNrm=mat3(uModel)*aNrm; gl_Position=uMVP*vec4(aPos,1.0); }`;
+
+const FS=`
+precision mediump float;
+varying vec2 vUV; varying vec3 vNrm;
+uniform sampler2D uTex; uniform vec4 uColor;
+void main(){
+  vec3 n=normalize(vNrm);
+  vec3 L=normalize(vec3(-0.45,0.55,0.72));
+  float d=max(dot(n,L),0.0);
+  float amb=0.55;
+  vec3 col=texture2D(uTex,vUV).rgb*uColor.rgb*(amb+0.75*d);
+  gl_FragColor=vec4(col,1.0);
+}`;
+
+function sh(t,src){const s=gl.createShader(t);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(s));return s;}
+const prog=gl.createProgram();
+gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));
+gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));
+gl.linkProgram(prog); gl.useProgram(prog);
+const A={pos:gl.getAttribLocation(prog,'aPos'),uv:gl.getAttribLocation(prog,'aUV'),nrm:gl.getAttribLocation(prog,'aNrm')};
+const U={mvp:gl.getUniformLocation(prog,'uMVP'),model:gl.getUniformLocation(prog,'uModel'),
+         tex:gl.getUniformLocation(prog,'uTex'),color:gl.getUniformLocation(prog,'uColor')};
+
+function tex(src,cb){
+  const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  const im=new Image(); im.onload=function(){
+    gl.bindTexture(gl.TEXTURE_2D,t);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);
+    // 注意：WebGL1 里非 2 的幂贴图不能生成 mipmap，否则纹理不完整、采样全黑
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    cb();
+  }; im.src=src; return t;
+}
+
+const white=(function(){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);return t;})();
+
+// ---- 几何 ----
+function quad(z,uvFlip){
+  const hx=W/2,hy=H/2;
+  const p=[-hx,-hy,z, hx,-hy,z, hx,hy,z, -hx,hy,z];
+  const n=[0,0,z>0?1:-1];
+  let uv=[0,1, 1,1, 1,0, 0,0];
+  if(uvFlip){ uv=[0,0, 1,0, 1,1, 0,1]; }
+  const idx=[0,1,2,0,2,3];
+  return {p:p,n:n,uv:uv,idx:idx};
+}
+function sideQuad(axis,sign){
+  // axis: 0=x,1=y  生成薄边
+  const hx=W/2,hy=H/2,hz=T/2;
+  let p,n;
+  if(axis===0){ const x=sign*hx; p=[x,-hy,-hz, x,-hy,hz, x,hy,hz, x,hy,-hz]; n=[sign,0,0]; }
+  else { const y=sign*hy; p=[-hx,y,-hz, hx,y,-hz, hx,y,hz, -hx,y,hz]; n=[0,sign,0]; }
+  return {p:p,n:n,uv:[0,0,0,0,0,0,0,0],idx:[0,1,2,0,2,3]};
+}
+
+function buf(q){
+  const v=new Float32Array(q.p), uv=new Float32Array(q.uv), n=new Float32Array(12);
+  for(let i=0;i<4;i++){n[i*3]=q.n[0];n[i*3+1]=q.n[1];n[i*3+2]=q.n[2];}
+  const e=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,e); gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);
+  const u=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,u); gl.bufferData(gl.ARRAY_BUFFER,uv,gl.STATIC_DRAW);
+  const nn=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,nn); gl.bufferData(gl.ARRAY_BUFFER,n,gl.STATIC_DRAW);
+  const ib=gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(q.idx),gl.STATIC_DRAW);
+  return {v:e,uv:u,n:nn,i:ib};
+}
+// 背面图存的是板坐标(已水平镜像)，而背面观察时左右又会反一次，两者抵消，
+// 所以背面用和正面完全相同的 UV。
+const frontQ=quad(T/2,false), backQ=quad(-T/2,false);
+const sides=[sideQuad(0,1),sideQuad(0,-1),sideQuad(1,1),sideQuad(1,-1)];
+const frontB=buf(frontQ), backB=buf(backQ), sideB=sides.map(buf);
+
+// ---- 矩阵 ----
+function mul(a,b){const o=new Float32Array(16);
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=a[k*4+j]*b[i*4+k];o[i*4+j]=s;}return o;}
+function persp(fovy,asp,zn,zf){const f=1/Math.tan(fovy/2),nf=1/(zn-zf);
+  return new Float32Array([f/asp,0,0,0, 0,f,0,0, 0,0,(zf+zn)*nf,-1, 0,0,2*zf*zn*nf,0]);}
+function look(e,c,u){
+  let z=[e[0]-c[0],e[1]-c[1],e[2]-c[2]];let l=Math.hypot(...z);z=z.map(v=>v/l);
+  let x=[u[1]*z[2]-u[2]*z[1],u[2]*z[0]-u[0]*z[2],u[0]*z[1]-u[1]*z[0]];l=Math.hypot(...x);x=x.map(v=>v/l);
+  let y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]];
+  return new Float32Array([x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+    -(x[0]*e[0]+x[1]*e[1]+x[2]*e[2]), -(y[0]*e[0]+y[1]*e[1]+y[2]*e[2]), -(z[0]*e[0]+z[1]*e[1]+z[2]*e[2]),1]);}
+function roty(a){const c=Math.cos(a),s=Math.sin(a);
+  return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]);}
+function rotx(a){const c=Math.cos(a),s=Math.sin(a);
+  return new Float32Array([1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]);}
+
+// ---- 交互 ----
+let yaw=0,pitch=-0.18,dist=210,auto=true,drag=false,lx=0,ly=0;
+cv.addEventListener('pointerdown',e=>{drag=true;auto=false;lx=e.clientX;ly=e.clientY;cv.classList.add('drag');cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointermove',e=>{if(!drag)return;
+  yaw+=(e.clientX-lx)*0.008; pitch+=(e.clientY-ly)*0.006;
+  pitch=Math.max(-1.2,Math.min(1.2,pitch)); lx=e.clientX;ly=e.clientY;});
+cv.addEventListener('pointerup',e=>{drag=false;cv.classList.remove('drag');setTimeout(()=>{if(!drag)auto=true;},2500);});
+cv.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(95,Math.min(520,dist+e.deltaY*0.25));},{passive:false});
+let pinch=0;
+cv.addEventListener('touchmove',e=>{if(e.touches.length===2){e.preventDefault();
+  const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+  if(pinch) dist=Math.max(95,Math.min(520,dist-(d-pinch)*0.6)); pinch=d;}},{passive:false});
+cv.addEventListener('touchend',()=>{pinch=0;});
+
+// ---- 加载贴图 ----
+let ready=0;
+const tFront=tex("front.jpg",()=>ready++);
+const tBack=tex("back.jpg",()=>ready++);
+
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  cv.width=innerWidth*dpr; cv.height=innerHeight*dpr;
+  gl.viewport(0,0,cv.width,cv.height);
+}
+addEventListener('resize',resize); resize();
+
+function drawMesh(b,texture,color){
+  gl.bindBuffer(gl.ARRAY_BUFFER,b.v); gl.enableVertexAttribArray(A.pos); gl.vertexAttribPointer(A.pos,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,b.uv); gl.enableVertexAttribArray(A.uv); gl.vertexAttribPointer(A.uv,2,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,b.n); gl.enableVertexAttribArray(A.nrm); gl.vertexAttribPointer(A.nrm,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,b.i);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.uniform1i(U.tex,0); gl.uniform4f(U.color,color[0],color[1],color[2],1);
+  gl.drawElements(gl.TRIANGLES,6,gl.UNSIGNED_SHORT,0);
+}
+
+function frame(){
+  requestAnimationFrame(frame);
+  if(auto&&!drag) yaw+=0.0055;
+  gl.clearColor(0.027,0.043,0.07,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+
+  const model=mul(rotx(pitch),roty(yaw));
+  const eye=[0,0,dist];
+  const P=persp(Math.PI/4,cv.width/cv.height,1,3000);
+  const V=look(eye,[0,0,0],[0,1,0]);
+  const MVP=mul(P,mul(V,model));
+  gl.uniformMatrix4fv(U.mvp,false,MVP);
+  gl.uniformMatrix4fv(U.model,false,model);
+
+  drawMesh(frontB,tFront,[1,1,1]);
+  if(ready>1) drawMesh(backB,tBack,[1,1,1]);
+  for(const b of sideB) drawMesh(b,white,[0.10,0.24,0.17]);
+}
+frame();
+})();
+</script>
+</body>
+</html>
